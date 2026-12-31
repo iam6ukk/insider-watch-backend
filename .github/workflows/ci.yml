@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - dev
+
+jobs:
+  healthcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Create .env
+        run: |
+          cat > .env << 'ENV'
+          POSTGRES_USER=ci_user
+          POSTGRES_PASSWORD=ci-test-password
+          POSTGRES_DB=ci_db
+          DATABASE_URL=postgresql+psycopg://ci_user:ci-test-password@db:5432/ci_db
+          ENV
+
+      - name: Start services
+        run: docker compose up -d --build
+
+      - name: Wait for health
+        run: |
+          for i in $(seq 1 60); do
+            status=$(curl -s -o /tmp/health.json -w "%{http_code}" http://localhost:8000/health || true)
+            if [ "$status" = "200" ]; then
+              cat /tmp/health.json
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "health check did not return 200 within 60 seconds"
+          exit 1
+
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs
